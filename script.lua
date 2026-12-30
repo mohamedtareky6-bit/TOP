@@ -1,4 +1,4 @@
--- ZEZ Blox Fruits Script (Full Features + Light String Encoding + Co-Admin Panel + Cloudflare Worker)
+-- ZEZ Blox Fruits Script (Auto Farm Level + Auto Farm Raid + Light Encoding + Co-Admin Panel)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -7,7 +7,6 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 
--- فك تشفير خفيف للنصوص الحساسة (متوافق مع Delta)
 local function decodeBytes(tbl)
 	local out = table.create(#tbl)
 	for i = 1, #tbl do
@@ -163,16 +162,93 @@ local hasValidSavedSession = (
 )
 
 local state = {
+	autoFarmLevel = false, autoFarmRaid = false, autoEquipWeapon = true,
+	raidHeight = 24,
 	fastAttack = false, autoProximity = true, multiTarget = true, autoFace = false,
 	walkOnWater = true, boatSpeedEnabled = false, boatSpeed = 120, AntiLagUsed = false,
-	attackDelay = 0.06, attackRange = 75, maxTargets = 12, activeTab = "PVP",
+	attackDelay = 0.06, attackRange = 95, maxTargets = 12, activeTab = "Auto farm",
 	silentAim = true, camAimbot = false, pvpTeamCheck = false, espPlayers = false,
 	pvpMaxDist = 250, pvpSmoothness = 0.25, pvpTargetPart = "Head"
 }
 
-local lastAttack, lastPvpScan, lastBoatScan, lastEspScan, lastBanCheck = 0, 0, 0, 0, 0
+local lastAttack, lastPvpScan, lastBoatScan, lastEspScan, lastBanCheck, lastQuestAction, lastRaidIslandScan = 0, 0, 0, 0, 0, 0, 0
 local targetIndex, currentPvpTarget, cachedBoatSeat = 0, nil, nil
+local raidIslandIndex, cachedRaidIslands = 1, {}
 local isLoggedIn, isBannedLocked = false, false
+
+local QUEST_TABLE = {
+	{ minLv = 1,    maxLv = 9,    questName = "BanditQuest1",    questId = 1, npc = "Bandit",              npcPos = Vector3.new(1059, 16, 1546),     enemyPos = Vector3.new(1145, 17, 1635) },
+	{ minLv = 10,   maxLv = 14,   questName = "JungleQuest",     questId = 1, npc = "Monkey",              npcPos = Vector3.new(-1598, 36, 153),    enemyPos = Vector3.new(-1495, 22, 125) },
+	{ minLv = 15,   maxLv = 29,   questName = "JungleQuest",     questId = 2, npc = "Gorilla",             npcPos = Vector3.new(-1598, 36, 153),    enemyPos = Vector3.new(-1140, 40, -515) },
+	{ minLv = 30,   maxLv = 39,   questName = "BuggyQuest1",     questId = 1, npc = "Pirate",              npcPos = Vector3.new(-1141, 5, 3828),     enemyPos = Vector3.new(-1218, 10, 3904) },
+	{ minLv = 40,   maxLv = 59,   questName = "BuggyQuest1",     questId = 2, npc = "Brute",               npcPos = Vector3.new(-1141, 5, 3828),     enemyPos = Vector3.new(-1145, 15, 4295) },
+	{ minLv = 60,   maxLv = 74,   questName = "DesertQuest",     questId = 1, npc = "Desert Bandit",       npcPos = Vector3.new(894, 6, 4390),       enemyPos = Vector3.new(924, 7, 4484) },
+	{ minLv = 75,   maxLv = 89,   questName = "DesertQuest",     questId = 2, npc = "Desert Officer",      npcPos = Vector3.new(894, 6, 4390),       enemyPos = Vector3.new(1572, 10, 4373) },
+	{ minLv = 90,   maxLv = 99,   questName = "SnowQuest",       questId = 1, npc = "Snow Bandit",         npcPos = Vector3.new(1389, 87, -1298),    enemyPos = Vector3.new(1355, 87, -1447) },
+	{ minLv = 100,  maxLv = 119,  questName = "SnowQuest",       questId = 2, npc = "Snowman",             npcPos = Vector3.new(1389, 87, -1298),    enemyPos = Vector3.new(1201, 145, -1442) },
+	{ minLv = 120,  maxLv = 149,  questName = "MarineQuest2",    questId = 1, npc = "Chief Petty Officer", npcPos = Vector3.new(-5036, 29, 4326), enemyPos = Vector3.new(-4882, 23, 4274) },
+	{ minLv = 150,  maxLv = 174,  questName = "SkyQuest",        questId = 1, npc = "Sky Bandit",          npcPos = Vector3.new(-4841, 718, -2621),  enemyPos = Vector3.new(-4955, 296, -2901) },
+	{ minLv = 175,  maxLv = 199,  questName = "SkyQuest",        questId = 2, npc = "Dark Master",         npcPos = Vector3.new(-4841, 718, -2621),  enemyPos = Vector3.new(-5259, 391, -2229) },
+	{ minLv = 200,  maxLv = 249,  questName = "PrisonerQuest",   questId = 1, npc = "Prisoner",            npcPos = Vector3.new(4854, 6, 736),       enemyPos = Vector3.new(5308, 2, 474) },
+	{ minLv = 250,  maxLv = 299,  questName = "ColosseumQuest",  questId = 1, npc = "Toga Warrior",        npcPos = Vector3.new(-1577, 8, -2988),    enemyPos = Vector3.new(-1823, 8, -2797) },
+	{ minLv = 300,  maxLv = 374,  questName = "MagmaQuest",      questId = 1, npc = "Military Soldier",    npcPos = Vector3.new(-5313, 12, 8515),  enemyPos = Vector3.new(-5411, 11, 8454) },
+	{ minLv = 700,  maxLv = 724,  questName = "Area1Quest",      questId = 1, npc = "Raider",              npcPos = Vector3.new(-427, 73, 1836),      enemyPos = Vector3.new(-738, 39, 2394) },
+	{ minLv = 1500, maxLv = 9999, questName = "MarineQuest",     questId = 1, npc = "Marine",              npcPos = Vector3.new(-2709, 25, 2104),    enemyPos = Vector3.new(-2573, 68, 2046) },
+}
+
+local function getPlayerLevel()
+	local ls = player:FindFirstChild("leaderstats")
+	local lv = ls and (ls:FindFirstChild("Level") or ls:FindFirstChild("Lv."))
+	return (lv and tonumber(lv.Value)) or 1
+end
+
+local function getQuestForLevel(lv)
+	local chosen = QUEST_TABLE[1]
+	for _, q in ipairs(QUEST_TABLE) do
+		if lv >= q.minLv and lv <= q.maxLv then return q end
+		if lv >= q.minLv then chosen = q end
+	end
+	return chosen
+end
+
+local function hasActiveQuest()
+	local pg = player:FindFirstChild("PlayerGui")
+	local main = pg and pg:FindFirstChild("Main")
+	local questFrame = main and main:FindFirstChild("Quest")
+	return questFrame and questFrame.Visible == true
+end
+
+local function moveCharacterTo(char, pos, speed)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	local delta = pos - root.Position
+	local dist = delta.Magnitude
+	if dist <= 5 then
+		root.AssemblyLinearVelocity = Vector3.zero
+		return
+	end
+	local stepDist = math.min(dist, speed or 240)
+	local dir = delta.Unit
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.CFrame = CFrame.lookAt(root.Position + dir * stepDist, pos)
+end
+
+local function scanRaidIslands()
+	local list = {}
+	local locations = Workspace:FindFirstChild("_WorldOrigin") and Workspace._WorldOrigin:FindFirstChild("Locations")
+	if locations then
+		for _, obj in ipairs(locations:GetChildren()) do
+			if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "island", 1, true) then
+				list[#list + 1] = { name = obj.Name, pos = obj.Position }
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	if #list > 0 then
+		cachedRaidIslands = list
+	end
+end
 
 local FRUIT_KEYWORDS = {
 	"bomb", "spike", "chop", "spring", "kil", "spin", "bird", "smoke", "flame",
@@ -329,12 +405,15 @@ local function makeConfirmBtn(txt, xScale, col, txtCol, fn)
 end
 
 local tabs, pages = {}, {}
-local tabNames = isAdmin and { "THE SEA", "FAST ATTACK", "PVP", "Quality", "ADMIN" } or { "THE SEA", "FAST ATTACK", "PVP", "Quality" }
+local tabNames = isAdmin
+	and { "Auto farm", "THE SEA", "FAST ATTACK", "PVP", "Quality", "ADMIN" }
+	or { "Auto farm", "THE SEA", "FAST ATTACK", "PVP", "Quality" }
+
 for idx, name in ipairs(tabNames) do
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1 / #tabNames, -4, 0, 30)
-	b.Position = UDim2.new((idx - 1) / #tabNames, 2, 0, 42)
-	b.Font, b.TextSize, b.Text, b.BorderSizePixel = Enum.Font.SourceSansBold, (isAdmin and 9 or 11), name, 0
+	b.Size = UDim2.new(1 / #tabNames, -3, 0, 30)
+	b.Position = UDim2.new((idx - 1) / #tabNames, 1.5, 0, 42)
+	b.Font, b.TextSize, b.Text, b.BorderSizePixel = Enum.Font.SourceSansBold, 8, name, 0
 	b.Parent = mainFrame; round(b, 7); tabs[name] = b
 
 	local p = Instance.new("Frame")
@@ -441,6 +520,55 @@ local function refreshTabs()
 end
 refreshTabs()
 for name, t in pairs(tabs) do bindClick(t, function() state.activeTab = name; refreshTabs() end) end
+
+-- AUTO FARM TAB
+local farmPage = pages["Auto farm"]
+local farmStatusLbl = Instance.new("TextLabel")
+farmStatusLbl.Size, farmStatusLbl.Position, farmStatusLbl.BackgroundColor3, farmStatusLbl.BorderSizePixel =
+	UDim2.new(1, 0, 0, 74), UDim2.fromOffset(0, 212), Color3.fromRGB(20, 20, 24), 0
+farmStatusLbl.Text, farmStatusLbl.TextWrapped, farmStatusLbl.TextColor3, farmStatusLbl.Font, farmStatusLbl.TextSize =
+	"Mode: Idle\nTarget: None", true, Color3.fromRGB(220, 225, 235), Enum.Font.SourceSansBold, 14
+farmStatusLbl.Parent = farmPage; round(farmStatusLbl, 8); stroke(farmStatusLbl, Color3.fromRGB(65, 25, 35), 1)
+
+local levelFarmBtn, raidFarmBtn
+levelFarmBtn = makeToggle(farmPage, "Auto Farm Level", 4, 40, 14, state.autoFarmLevel, function(b)
+	state.autoFarmLevel = not state.autoFarmLevel
+	if state.autoFarmLevel and state.autoFarmRaid then
+		state.autoFarmRaid = false
+		if raidFarmBtn then styleToggle(raidFarmBtn, false, "Auto Farm Raid") end
+	end
+	styleToggle(b, state.autoFarmLevel, "Auto Farm Level")
+	if not state.autoFarmLevel and not state.autoFarmRaid then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root then root.AssemblyLinearVelocity = Vector3.zero end
+		farmStatusLbl.Text = "Mode: Idle\nTarget: None"
+	end
+end)
+
+raidFarmBtn = makeToggle(farmPage, "Auto Farm Raid", 50, 40, 14, state.autoFarmRaid, function(b)
+	state.autoFarmRaid = not state.autoFarmRaid
+	if state.autoFarmRaid and state.autoFarmLevel then
+		state.autoFarmLevel = false
+		if levelFarmBtn then styleToggle(levelFarmBtn, false, "Auto Farm Level") end
+	end
+	styleToggle(b, state.autoFarmRaid, "Auto Farm Raid")
+	if state.autoFarmRaid then
+		scanRaidIslands()
+	elseif not state.autoFarmLevel then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root then root.AssemblyLinearVelocity = Vector3.zero end
+		farmStatusLbl.Text = "Mode: Idle\nTarget: None"
+	end
+end)
+
+makeToggle(farmPage, "Auto Equip Weapon", 96, 36, 13, state.autoEquipWeapon, function(b)
+	state.autoEquipWeapon = not state.autoEquipWeapon
+	styleToggle(b, state.autoEquipWeapon, "Auto Equip Weapon")
+end)
+
+makeSlider(farmPage, 140, 62, 10, 45, 1, state.raidHeight,
+	function(v) return string.format("Raid Height: %d / 45", v) end,
+	function(v) state.raidHeight = v end)
 
 -- THE SEA
 local seaPage = pages["THE SEA"]
@@ -853,66 +981,10 @@ task.defer(function()
 		end
 
 		local tool = char:FindFirstChildOfClass("Tool")
-		if not tool or isFruitTool(tool) or not (state.fastAttack or state.autoProximity) then return end
-		if now - lastAttack < state.attackDelay then return end
+		local shouldAttack = state.fastAttack or state.autoProximity
 
-		local enemies = Workspace:FindFirstChild("Enemies")
-		if not enemies then return end
-		local targets = {}
-		for _, m in ipairs(enemies:GetChildren()) do
-			local eHum, hrp = m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("HumanoidRootPart")
-			if eHum and hrp and eHum.Health > 0 then
-				local d = (hrp.Position - root.Position).Magnitude
-				if d <= state.attackRange then targets[#targets + 1] = { m, hrp, d } end
-			end
-		end
-		if #targets == 0 then return end
-		lastAttack = now
-		table.sort(targets, function(a, b) return a[3] < b[3] end)
-		targetIndex = (targetIndex % math.min(#targets, state.maxTargets)) + 1
-		local focus = state.multiTarget and targets[targetIndex] or targets[1]
-		if state.autoFace and focus then root.CFrame = CFrame.lookAt(root.Position, Vector3.new(focus[2].Position.X, root.Position.Y, focus[2].Position.Z)) end
-
-		local net = ReplicatedStorage:FindFirstChild("Modules"); net = net and net:FindFirstChild("Net")
-		if net then
-			local regAtk, regHit = net:FindFirstChild("RE/RegisterAttack"), net:FindFirstChild("RE/RegisterHit")
-			if regAtk then pcall(function() regAtk:FireServer(0) end) end
-			if regHit then
-				table.clear(attackPartsCache)
-				local limit = math.min(#targets, state.maxTargets)
-				for i = 1, limit do attackPartsCache[i] = { targets[i][1], targets[i][2] } end
-				if state.multiTarget then
-					for i = 1, limit do pcall(function() regHit:FireServer(targets[i][2], attackPartsCache) end) end
-				else
-					pcall(function() regHit:FireServer(focus[2], { { focus[1], focus[2] } }) end)
-				end
-			end
-		end
-
-		if not UserInputService.TouchEnabled then
-			if type(mouse1click) == "function" then pcall(mouse1click) end
-			if vim then
-				pcall(function()
-					local vp = (camera and camera.ViewportSize) or Vector2.new(800, 600)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, true, game, 1)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, false, game, 1)
-				end)
-			end
-		end
-		pcall(function() tool:Activate() end)
-	end))
-end)
-
-local function unloadScript()
-	if scriptUnloaded then return end
-	scriptUnloaded = true
-	disableActiveFeatures()
-	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-	table.clear(connections)
-	pcall(function() waterPlatform:Destroy() end)
-	pcall(function() screenGui:Destroy() end)
-end
-
-makeConfirmBtn("YAS", 0.06, Color3.fromRGB(155, 24, 38), Color3.new(1, 1, 1), unloadScript)
-makeConfirmBtn("NO", 0.52, Color3.fromRGB(36, 36, 36), Color3.fromRGB(225, 225, 225), function() confirmFrame.Visible = false; refreshTabs() end)
-bindClick(unloadBtn, function() confirmFrame.Visible = true; refreshTabs() end)
+		if state.autoEquipWeapon and (state.autoFarmLevel or state.autoFarmRaid) and (not tool or isFruitTool(tool)) then
+			local bp = player:FindFirstChild("Backpack")
+			if bp then
+				for _, t in ipairs(bp:GetChildren()) do
+					if t:IsA("Tool") a
