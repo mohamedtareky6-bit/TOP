@@ -1,4 +1,4 @@
--- ZEZ Blox Fruits Script (Full Features + Light String Encoding + Co-Admin Panel + Cloudflare Worker)
+-- ZEZ Blox Fruits Script (Full Features + Light String Encoding + Co-Admin Panel + Cloudflare Worker + AUTO FARM)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -170,9 +170,159 @@ local state = {
 	pvpMaxDist = 250, pvpSmoothness = 0.25, pvpTargetPart = "Head"
 }
 
-local lastAttack, lastPvpScan, lastBoatScan, lastEspScan, lastBanCheck = 0, 0, 0, 0, 0
+local farmState = {
+	autoFarmLevel = false,
+	autoFarmRaid = false,
+	autoFarmEvent = false,
+	autoFarmBoss = false,
+	autoFarmHunter = false,
+	selectedBoss = "Auto",
+	farmHeight = 12,
+	botDistance = 22,
+	raidWaitHeight = 55,
+	raidHopCooldown = 2.0,
+	raidAttackRange = 280,
+	farmSpeed = 260,
+	attackDelay = 0.14,
+	attackRange = 125,
+	multiTarget = true,
+	maxTargets = 24,
+	sameSpotRadius = 45,
+	respectManualTool = true,
+}
+
+local lastAttack, lastFarmAttack, lastPvpScan, lastBoatScan, lastEspScan, lastBanCheck = 0, 0, 0, 0, 0, 0
 local targetIndex, currentPvpTarget, cachedBoatSeat = 0, nil, nil
 local isLoggedIn, isBannedLocked = false, false
+
+-- متغيرات AUTO FARM
+local CASTLE_POS = Vector3.new(-5075, 314, -3156)
+local CASTLE_RADIUS = 1200
+local FACTORY_POS = Vector3.new(448, 199, -441)
+local FACTORY_RADIUS = 450
+
+local flightGoal = nil
+local lastRaidHop = 0
+local lastHunterQuestReq = 0
+local hunterQuestTaken = false
+local currentSea = "Sea3"
+local activeQuestMob = nil
+local manualEquipUntil = 0
+local savedCollision = {}
+local clearedIslandCenters = {}
+local visitedRaidIslands = {}
+local lockedRaidGoal = nil
+local lockedRaidKey = nil
+local flightBV = nil
+local flightBG = nil
+local noEnemyTicks = 0
+local statusLockUntil = 0
+local bossList = { "Auto" }
+local dropdownOpen = false
+local bossEngaged = false
+local hunterEngaged = false
+local eventEngaged = false
+
+local BOSS_BY_SEA = {
+	Sea1 = {
+		"Gorilla King", "Bobby", "The Saw", "Vice Admiral", "Saber Expert",
+		"Warden", "Chief Warden", "Swan", "Magma Admiral", "Fishman Lord",
+		"Wysper", "Thunder God", "Cyborg",
+	},
+	Sea2 = {
+		"Diamond", "Jeremy", "Fajita", "Smoke Admiral",
+		"Awakened Ice Admiral", "Tide Keeper", "Don Swan",
+	},
+	Sea3 = {
+		"Stone", "Island Empress", "Kilo Admiral", "Captain Elephant",
+		"Beautiful Pirate", "Cake Queen", "rip_indra True Form",
+		"Dough King", "Soul Reaper", "Longma", "Cake Prince",
+	},
+}
+
+local QUEST_SEA1 = {
+	{ id = "BanditQuest1",  tier = 1, level = 1,   mob = "Bandit" },
+	{ id = "JungleQuest",   tier = 1, level = 10,  mob = "Monkey" },
+	{ id = "JungleQuest",   tier = 2, level = 15,  mob = "Gorilla" },
+	{ id = "BuggyQuest1",   tier = 1, level = 30,  mob = "Pirate" },
+	{ id = "DesertQuest",   tier = 1, level = 60,  mob = "Desert Bandit" },
+	{ id = "SnowQuest",     tier = 1, level = 90,  mob = "Snow Bandit" },
+	{ id = "MarineQuest2",  tier = 1, level = 120, mob = "Chief Petty Officer" },
+	{ id = "SkyQuest",      tier = 1, level = 150, mob = "Sky Bandit" },
+	{ id = "PrisonerQuest", tier = 1, level = 190, mob = "Prisoner" },
+	{ id = "ColosseumQuest",tier = 1, level = 250, mob = "Toga Warrior" },
+	{ id = "MagmaQuest",    tier = 1, level = 300, mob = "Military Soldier" },
+	{ id = "FishmanQuest",  tier = 1, level = 375, mob = "Fishman Warrior" },
+	{ id = "SkyExp1Quest",  tier = 1, level = 450, mob = "God's Guard" },
+	{ id = "SkyExp2Quest",  tier = 1, level = 525, mob = "Royal Squad" },
+	{ id = "FountainQuest", tier = 1, level = 625, mob = "Galley Pirate" },
+}
+
+local QUEST_SEA2 = {
+	{ id = "Area1Quest",        tier = 1, level = 700,  mob = "Raider" },
+	{ id = "Area2Quest",        tier = 1, level = 775,  mob = "Swan Pirate" },
+	{ id = "MarineQuest3",      tier = 1, level = 875,  mob = "Marine Lieutenant" },
+	{ id = "ZombieQuest",       tier = 1, level = 950,  mob = "Zombie" },
+	{ id = "SnowMountainQuest", tier = 1, level = 1000, mob = "Snow Trooper" },
+	{ id = "IceSideQuest",      tier = 1, level = 1100, mob = "Lab Subordinate" },
+	{ id = "FireSideQuest",     tier = 1, level = 1175, mob = "Magma Ninja" },
+	{ id = "ShipQuest1",        tier = 1, level = 1250, mob = "Ship Deckhand" },
+	{ id = "FrostQuest",        tier = 1, level = 1350, mob = "Arctic Warrior" },
+	{ id = "ForgottenQuest",    tier = 1, level = 1425, mob = "Sea Soldier" },
+}
+
+local QUEST_SEA3 = {
+	{ id = "PiratePortQuest",     tier = 1, level = 1500, mob = "Pirate Millionaire" },
+	{ id = "DragonCrewQuest",     tier = 1, level = 1575, mob = "Dragon Crew Warrior" },
+	{ id = "VenomCrewQuest",      tier = 4, level = 1700, mob = "Marine Commodore" },
+	{ id = "HauntedQuest1",       tier = 1, level = 1975, mob = "Reborn Skeleton" },
+	{ id = "NutsIslandQuest",     tier = 1, level = 2075, mob = "Peanut Scout" },
+	{ id = "IceCreamIslandQuest", tier = 1, level = 2125, mob = "Ice Cream Chef" },
+	{ id = "CakeQuest2",          tier = 1, level = 2250, mob = "Baking Staff" },
+	{ id = "ChocQuest1",          tier = 1, level = 2300, mob = "Cocoa Warrior" },
+	{ id = "CandyQuest1",         tier = 1, level = 2400, mob = "Candy Pirate" },
+	{ id = "TikiQuest1",          tier = 1, level = 2450, mob = "Isle Outlaw" },
+	{ id = "SubmergedQuest1",     tier = 1, level = 2600, mob = "Reef Bandit" },
+}
+
+local MOB_SPAWNS = {
+	["Bandit"] = Vector3.new(-1193.9, 12, -549.8),
+	["Monkey"] = Vector3.new(-1866.3, 29.9, 21.6),
+	["Gorilla"] = Vector3.new(-1266.6, 14.5, -462.0),
+	["Pirate"] = Vector3.new(-981.0, 30.4, 3966.8),
+	["Desert Bandit"] = Vector3.new(999.9, 7.6, 4490.3),
+	["Snow Bandit"] = Vector3.new(1519.5, 78.0, -1510.9),
+	["Chief Petty Officer"] = Vector3.new(-4763.7, 13.4, 4288.8),
+	["Sky Bandit"] = Vector3.new(-4973.7, 280.7, -1119.4),
+	["Prisoner"] = Vector3.new(5278.6, 7.1, 391.6),
+	["Toga Warrior"] = Vector3.new(-1973.1, 9.0, -2744.9),
+	["Military Soldier"] = Vector3.new(-5623.8, 17.0, 8314.1),
+	["Fishman Warrior"] = Vector3.new(60736.8, 23.8, 1396.3),
+	["God's Guard"] = Vector3.new(-4082.9, 1087.3, -414.1),
+	["Royal Squad"] = Vector3.new(-6706.9, 5551.4, 1155.4),
+	["Galley Pirate"] = Vector3.new(5430.4, 78.0, 3953.6),
+	["Raider"] = Vector3.new(-612.4, 40.0, 2557.4),
+	["Swan Pirate"] = Vector3.new(1067.0, 72.8, 1080.9),
+	["Marine Lieutenant"] = Vector3.new(-2583.9, 71.0, -3039.6),
+	["Zombie"] = Vector3.new(-5615.0, 49.3, -938.5),
+	["Snow Trooper"] = Vector3.new(484.3, 400.8, -5472.4),
+	["Lab Subordinate"] = Vector3.new(-5998.3, 90.0, -4386.5),
+	["Magma Ninja"] = Vector3.new(-5711.4, 47.4, -5658.5),
+	["Ship Deckhand"] = Vector3.new(1157.3, 125.6, 32930.1),
+	["Arctic Warrior"] = Vector3.new(6271.3, 27.6, -6151.5),
+	["Sea Soldier"] = Vector3.new(-2550.9, 28.5, -9840.0),
+	["Pirate Millionaire"] = Vector3.new(-232.9, 57.0, 5757.8),
+	["Dragon Crew Warrior"] = Vector3.new(7217.8, 56.6, -680.8),
+	["Marine Commodore"] = Vector3.new(2577.3, 75.6, -7739.9),
+	["Reborn Skeleton"] = Vector3.new(-8710.1, 141.0, 6112.9),
+	["Peanut Scout"] = Vector3.new(-1924.0, 37.3, -10199.7),
+	["Ice Cream Chef"] = Vector3.new(-502.4, 64.6, -10873.8),
+	["Baking Staff"] = Vector3.new(-1774.1, 34.7, -12850.5),
+	["Cocoa Warrior"] = Vector3.new(-128.7, 26.2, -12249.8),
+	["Candy Pirate"] = Vector3.new(-1226.8, 36.3, -14777.6),
+	["Isle Outlaw"] = Vector3.new(-16351.8, 23.5, -282.5),
+	["Reef Bandit"] = Vector3.new(10899.9, -2145.2, 9279.3),
+}
 
 local FRUIT_KEYWORDS = {
 	"bomb", "spike", "chop", "spring", "kil", "spin", "bird", "smoke", "flame",
@@ -207,7 +357,7 @@ end
 
 local parentGui = getGuiParent()
 pcall(function()
-	for _, n in ipairs({ "ZezFastAttackGui", "KingFastAttackGui" }) do
+	for _, n in ipairs({ "ZezFastAttackGui", "KingFastAttackGui", "ZezAutoFarmGui" }) do
 		if parentGui and parentGui:FindFirstChild(n) then parentGui[n]:Destroy() end
 		local pg = player:FindFirstChildOfClass("PlayerGui")
 		if pg and pg:FindFirstChild(n) then pg[n]:Destroy() end
@@ -239,8 +389,9 @@ zezButton.BackgroundColor3, zezButton.TextColor3 = Color3.fromRGB(28, 6, 10), Co
 zezButton.Font, zezButton.TextSize, zezButton.Text, zezButton.BorderSizePixel = Enum.Font.SourceSansBold, 14, "ZEZ", 0
 zezButton.Parent = screenGui; round(zezButton, 7); stroke(zezButton, Color3.fromRGB(255, 32, 48), 1.6, 0.05)
 
+local MAIN_W, MAIN_H = 382, 392
 local mainFrame = Instance.new("Frame")
-mainFrame.Size, mainFrame.Position = UDim2.fromOffset(340, 384), UDim2.fromOffset(72, 140)
+mainFrame.Size, mainFrame.Position = UDim2.fromOffset(MAIN_W, MAIN_H), UDim2.fromOffset(72, 140)
 mainFrame.BackgroundColor3, mainFrame.BorderSizePixel, mainFrame.Active, mainFrame.Visible = Color3.fromRGB(12, 12, 12), 0, true, false
 mainFrame.Parent = screenGui; round(mainFrame, 10); stroke(mainFrame, Color3.fromRGB(90, 20, 28), 1.2)
 
@@ -300,8 +451,8 @@ local function positionMainNearIcon()
 	local vp = (camera and camera.ViewportSize) or Vector2.new(1280, 720)
 	local p, s = zezButton.AbsolutePosition, zezButton.AbsoluteSize
 	local x = p.X + s.X + 10
-	if x + 340 > vp.X - 8 then x = math.max(8, p.X - 350) end
-	mainFrame.Position = UDim2.fromOffset(x, math.clamp(p.Y, 8, math.max(8, vp.Y - 392)))
+	if x + MAIN_W > vp.X - 8 then x = math.max(8, p.X - MAIN_W - 10) end
+	mainFrame.Position = UDim2.fromOffset(x, math.clamp(p.Y, 8, math.max(8, vp.Y - MAIN_H - 8)))
 end
 task.defer(positionMainNearIcon)
 
@@ -329,12 +480,15 @@ local function makeConfirmBtn(txt, xScale, col, txtCol, fn)
 end
 
 local tabs, pages = {}, {}
-local tabNames = isAdmin and { "THE SEA", "FAST ATTACK", "PVP", "Quality", "ADMIN" } or { "THE SEA", "FAST ATTACK", "PVP", "Quality" }
+local tabNames = isAdmin
+	and { "THE SEA", "FAST ATTACK", "PVP", "AUTO FARM", "Quality", "ADMIN" }
+	or { "THE SEA", "FAST ATTACK", "PVP", "AUTO FARM", "Quality" }
+
 for idx, name in ipairs(tabNames) do
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.new(1 / #tabNames, -4, 0, 30)
 	b.Position = UDim2.new((idx - 1) / #tabNames, 2, 0, 42)
-	b.Font, b.TextSize, b.Text, b.BorderSizePixel = Enum.Font.SourceSansBold, (isAdmin and 9 or 11), name, 0
+	b.Font, b.TextSize, b.Text, b.BorderSizePixel = Enum.Font.SourceSansBold, (isAdmin and 8 or 9.5), name, 0
 	b.Parent = mainFrame; round(b, 7); tabs[name] = b
 
 	local p = Instance.new("Frame")
@@ -435,6 +589,11 @@ local function refreshTabs()
 			active and Color3.fromRGB(68, 16, 24) or Color3.fromRGB(20, 20, 20),
 			active and Color3.fromRGB(255, 90, 105) or Color3.fromRGB(150, 150, 150)
 	end
+	if state.activeTab ~= "AUTO FARM" and dropdownOpen then
+		dropdownOpen = false
+		local df = pages["AUTO FARM"] and pages["AUTO FARM"]:FindFirstChild("BossDropdown")
+		if df then df.Visible = false end
+	end
 	if show and isAdmin and state.activeTab == "ADMIN" and type(refreshAdminList) == "function" then
 		task.spawn(refreshAdminList)
 	end
@@ -529,390 +688,458 @@ pvpPartBtn.TextColor3, pvpPartBtn.BackgroundColor3 = Color3.fromRGB(160, 220, 25
 makeSlider(pvpPage, 164, 58, 50, 1000, 10, state.pvpMaxDist, function(v) return string.format("Max Dist: %d / 1000", v) end, function(v) state.pvpMaxDist = v end)
 makeSlider(pvpPage, 228, 58, 0.05, 1.00, 0.05, state.pvpSmoothness, function(v) return string.format("Smooth: %.2f / 1.00", v) end, function(v) state.pvpSmoothness = v end)
 
--- Quality
-local qualityPage = pages["Quality"]
-makeToggle(qualityPage, "Anti-Lag", 8, 44, 15, false, function(b)
-	if state.AntiLagUsed then return end
-	state.AntiLagUsed = true; Lighting.GlobalShadows, Lighting.FogEnd = false, 9e9
-	task.spawn(function()
-		local desc = Workspace:GetDescendants()
-		for i = 1, #desc do
-			local v = desc[i]
-			if v:IsA("BasePart") then v.Material, v.Reflectance = Enum.Material.SmoothPlastic, 0
-			elseif v:IsA("Decal") or v:IsA("Texture") then v.Transparency = 1
-			elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then v.Enabled = false end
-			if i % 1200 == 0 then task.wait() end
+-- AUTO FARM
+local farmPage = pages["AUTO FARM"]
+
+local function detectSea()
+	local pid = game.PlaceId
+	if pid == 2753915549 then currentSea = "Sea1"
+	elseif pid == 4442272183 then currentSea = "Sea2"
+	elseif pid == 7449423635 then currentSea = "Sea3" end
+	return currentSea
+end
+
+local function getSeaBossList()
+	local sea = detectSea()
+	return BOSS_BY_SEA[sea] or BOSS_BY_SEA.Sea3
+end
+
+local function getEventLabel()
+	local sea = detectSea()
+	if sea == "Sea2" then return "Auto Farm Factory"
+	elseif sea == "Sea3" then return "Auto Farm Pirate" end
+	return "No Sea Event (Sea1)"
+end
+
+local function isSeaOrWaterName(name)
+	local n = string.lower(name or "")
+	return string.find(n, "sea", 1, true) or string.find(n, "ocean", 1, true) or string.find(n, "water", 1, true)
+		or string.find(n, "lobby", 1, true) or string.find(n, "boat", 1, true) or string.find(n, "ship", 1, true)
+		or string.find(n, "spawn", 1, true)
+end
+
+local function isCastlePirate(hrp)
+	if not hrp then return false end
+	local flatCastle = Vector3.new(CASTLE_POS.X, 0, CASTLE_POS.Z)
+	local flatPos = Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
+	return (flatPos - flatCastle).Magnitude <= CASTLE_RADIUS
+end
+
+local function isFactoryCore(model, hrp)
+	if not model then return false end
+	local n = string.lower(model.Name or "")
+	if string.find(n, "core", 1, true) or string.find(n, "factory", 1, true) then return true end
+	if hrp then
+		local flatFactory = Vector3.new(FACTORY_POS.X, 0, FACTORY_POS.Z)
+		local flatPos = Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
+		if (flatPos - flatFactory).Magnitude <= FACTORY_RADIUS then return true end
+	end
+	return false
+end
+
+local function isHunterModel(model)
+	if not model or not model:IsA("Model") then return false end
+	local n = string.lower(model.Name or "")
+	return string.find(n, "diablo", 1, true) ~= nil or string.find(n, "deandre", 1, true) ~= nil or string.find(n, "urban", 1, true) ~= nil
+end
+
+local function isBossModel(model, hum)
+	if not model or not model:IsA("Model") or isHunterModel(model) then return false end
+	if not hum or hum.Health <= 0 then return false end
+	local n = string.lower(model.Name or "")
+	for _, bName in ipairs(getSeaBossList()) do
+		local bl = string.lower(bName)
+		if n == bl or string.find(n, bl, 1, true) then return true end
+	end
+	return false
+end
+
+local function getModelPosSafe(model)
+	if not model then return nil, nil end
+	local hrp = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	if hrp and hrp:IsA("BasePart") then return hrp.Position, hrp end
+	local ok, cf = pcall(function() return model:GetPivot() end)
+	if ok and cf then return cf.Position, nil end
+	return nil, nil
+end
+
+local function hasActiveRaidTimerGui()
+	local ok, found = pcall(function()
+		local pg = player:FindFirstChildOfClass("PlayerGui")
+		if not pg then return false end
+		for _, v in ipairs(pg:GetDescendants()) do
+			if v:IsA("TextLabel") and v.Visible and v.AbsoluteSize.X > 0 and v.AbsoluteSize.Y > 0 then
+				local full = string.lower(v:GetFullName())
+				if string.find(full, "raid", 1, true) then
+					local txt = string.lower(v.Text or "")
+					if string.match(txt, "%d+:%d%d") or string.find(txt, "island", 1, true) then return true end
+				end
+			end
 		end
+		return false
 	end)
-	styleToggle(b, true, "Anti-Lag")
-end)
+	return ok and found
+end
 
-local qInfo = Instance.new("TextLabel")
-qInfo.Size, qInfo.Position, qInfo.BackgroundColor3, qInfo.BorderSizePixel = UDim2.new(1, 0, 0, 66), UDim2.fromOffset(0, 62), Color3.fromRGB(20, 20, 20), 0
-qInfo.Text, qInfo.TextWrapped, qInfo.TextColor3, qInfo.Font, qInfo.TextSize = "Instant-Boot Ultra-Lite Anti-Lag.", true, Color3.fromRGB(185, 185, 185), Enum.Font.SourceSans, 14
-qInfo.Parent = qualityPage; round(qInfo, 8)
+local function hasRaidIslandMarkers()
+	local wo = Workspace:FindFirstChild("_WorldOrigin")
+	local locs = wo and wo:FindFirstChild("Locations")
+	if not locs then return false end
+	for _, loc in ipairs(locs:GetChildren()) do
+		local n = string.lower(loc.Name)
+		if string.match(n, "^island%s*%d+$") and not isSeaOrWaterName(n) then return true end
+	end
+	return false
+end
 
--- ADMIN PANEL (Co-Admin + Ban)
-if isAdmin and pages["ADMIN"] then
-	local adminPage = pages["ADMIN"]
-	local refreshBtn = Instance.new("TextButton")
-	refreshBtn.Size, refreshBtn.Position = UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 0)
-	refreshBtn.BackgroundColor3, refreshBtn.TextColor3 = Color3.fromRGB(45, 18, 24), Color3.fromRGB(255, 185, 195)
-	refreshBtn.Font, refreshBtn.TextSize, refreshBtn.Text, refreshBtn.BorderSizePixel = Enum.Font.SourceSansBold, 13, "Refresh Users", 0
-	refreshBtn.Parent = adminPage; round(refreshBtn, 6); stroke(refreshBtn, Color3.fromRGB(120, 35, 45), 1)
+local function isInsideRaid()
+	return hasActiveRaidTimerGui() or hasRaidIslandMarkers()
+end
 
-	local statusLbl = Instance.new("TextLabel")
-	statusLbl.Size, statusLbl.Position, statusLbl.BackgroundTransparency = UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 30), 1
-	statusLbl.TextXAlignment, statusLbl.Font, statusLbl.TextSize = Enum.TextXAlignment.Left, Enum.Font.SourceSansBold, 12
-	statusLbl.TextColor3, statusLbl.Text = Color3.fromRGB(190, 190, 200), "Ready"; statusLbl.Parent = adminPage
+local function commF()
+	local r = ReplicatedStorage:FindFirstChild("Remotes")
+	return r and r:FindFirstChild("CommF_")
+end
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size, scroll.Position = UDim2.new(1, 0, 1, -54), UDim2.fromOffset(0, 54)
-	scroll.BackgroundColor3, scroll.BorderSizePixel, scroll.ScrollBarThickness = Color3.fromRGB(16, 16, 18), 0, 5
-	scroll.AutomaticCanvasSize, scroll.CanvasSize = Enum.AutomaticSize.Y, UDim2.new(0, 0, 0, 0)
-	scroll.Parent = adminPage; round(scroll, 8); stroke(scroll, Color3.fromRGB(70, 22, 30), 1)
-
-	local listLayout = Instance.new("UIListLayout"); listLayout.Padding = UDim.new(0, 6); listLayout.Parent = scroll
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6), UDim.new(0, 6), UDim.new(0, 6)
-	pad.Parent = scroll
-
-	local busyRefresh = false
-	refreshAdminList = function()
-		if busyRefresh or scriptUnloaded then return end
-		busyRefresh = true
-		statusLbl.Text = "Loading users..."
-		statusLbl.TextColor3 = Color3.fromRGB(255, 215, 120)
-
-		local ok, users, err = apiFetchUsers()
-		if not ok then
-			statusLbl.Text = "Error: " .. tostring(err)
-			statusLbl.TextColor3 = Color3.fromRGB(255, 100, 100)
-			busyRefresh = false; return
-		end
-
-		for _, child in ipairs(scroll:GetChildren()) do
-			if child:IsA("Frame") then child:Destroy() end
-		end
-
-		for _, info in ipairs(users) do
-			local uidStr = tostring(info.userId or "")
-			local nameStr = tostring(info.name or "Unknown")
-			local banned = (info.banned == true)
-			local isCo = (info.coAdmin == true) or (CO_ADMIN_NAMES[nameStr] == true)
-
-			local row = Instance.new("Frame")
-			row.Size, row.BackgroundColor3, row.BorderSizePixel = UDim2.new(1, -4, 0, 46), Color3.fromRGB(26, 26, 30), 0
-			row.Parent = scroll; round(row, 6)
-
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size, nameLbl.Position, nameLbl.BackgroundTransparency = UDim2.new(1, -158, 1, 0), UDim2.fromOffset(8, 0), 1
-			nameLbl.TextXAlignment, nameLbl.TextWrapped, nameLbl.Font, nameLbl.TextSize = Enum.TextXAlignment.Left, true, Enum.Font.SourceSansBold, 11
-			nameLbl.TextColor3 = banned and Color3.fromRGB(255, 95, 95) or (isCo and Color3.fromRGB(120, 215, 255) or Color3.fromRGB(235, 235, 235))
-			nameLbl.Text = string.format("%s (%s)%s%s", nameStr, uidStr, banned and " [BANNED]" or "", isCo and " [CO]" or "")
-			nameLbl.Parent = row
-
-			if nameStr ~= ADMIN_NAME then
-				local coBtn = Instance.new("TextButton")
-				coBtn.Size, coBtn.Position, coBtn.BorderSizePixel = UDim2.fromOffset(74, 26), UDim2.new(1, -152, 0.5, -13), 0
-				coBtn.Font, coBtn.TextSize = Enum.Font.SourceSansBold, 10
-				coBtn.BackgroundColor3 = isCo and Color3.fromRGB(120, 82, 24) or Color3.fromRGB(32, 74, 128)
-				coBtn.TextColor3, coBtn.Text = Color3.new(1, 1, 1), isCo and "Remove Co" or "Co-Admin"
-				coBtn.Parent = row; round(coBtn, 6)
-
-				bindClick(coBtn, function()
-					local targetCo = not isCo
-					task.spawn(function()
-						CO_ADMIN_NAMES[nameStr] = targetCo and true or nil
-						saveCoAdminsLocal()
-						local cOk, cErr = apiSetCoAdmin(uidStr, nameStr, targetCo)
-						statusLbl.Text = cOk and ((targetCo and "Added Co: " or "Removed Co: ") .. nameStr) or ("Local Co saved: " .. tostring(cErr))
-						refreshAdminList()
-					end)
-				end)
-
-				local banBtn = Instance.new("TextButton")
-				banBtn.Size, banBtn.Position, banBtn.BorderSizePixel = UDim2.fromOffset(70, 26), UDim2.new(1, -74, 0.5, -13), 0
-				banBtn.Font, banBtn.TextSize = Enum.Font.SourceSansBold, 11
-				banBtn.BackgroundColor3 = banned and Color3.fromRGB(28, 110, 56) or Color3.fromRGB(165, 24, 42)
-				banBtn.TextColor3, banBtn.Text = Color3.new(1, 1, 1), banned and "Unban" or "Ban"
-				banBtn.Parent = row; round(banBtn, 6)
-
-				bindClick(banBtn, function()
-					local targetBan = not banned
-					task.spawn(function()
-						local bOk, bErr = apiSetBan(uidStr, targetBan, "Banned via ZEZ ADMIN")
-						statusLbl.Text = bOk and ((targetBan and "Banned " or "Unbanned ") .. nameStr) or ("Failed: " .. tostring(bErr))
-						refreshAdminList()
-					end)
-				end)
+local function collectEnemies(nameFilter, maxRange)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local folder = Workspace:FindFirstChild("Enemies")
+	if not (root and folder) then return {} end
+	local list = {}
+	for _, m in ipairs(folder:GetChildren()) do
+		if (not nameFilter) or (string.lower(m.Name) == string.lower(nameFilter)) then
+			local hum = m:FindFirstChildOfClass("Humanoid")
+			local hrp = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+			if hum and hum.Health > 0 and hrp then
+				local d = (hrp.Position - root.Position).Magnitude
+				if d <= (maxRange or math.huge) then
+					list[#list + 1] = { model = m, hrp = hrp, dist = d, isBoss = isBossModel(m, hum) }
+				end
 			end
 		end
-
-		statusLbl.Text = string.format("Users: %d", #users)
-		statusLbl.TextColor3 = Color3.fromRGB(170, 235, 190)
-		busyRefresh = false
 	end
-	bindClick(refreshBtn, function() task.spawn(refreshAdminList) end)
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
 end
 
-local function disableActiveFeatures()
-	for k in pairs(state) do if type(state[k]) == "boolean" then state[k] = false end end
-	currentPvpTarget = nil
-	clearEsp()
-	local plat = Workspace:FindFirstChild("KingWaterPlatform")
-	if plat then plat.CanCollide = false end
-end
-
-local function lockAsBanned(reason)
-	if isAdmin then return end
-	isBannedLocked, isLoggedIn = true, false
-	disableActiveFeatures()
-	mainFrame.Visible, confirmFrame.Visible, gateFrame.Visible = false, false, false
-	banReasonLbl.Text = reason and ("Reason: " .. tostring(reason)) or "Access to ZEZ script has been revoked."
-	banFrame.Visible = true
-end
-
-local function unlockAfterLogin()
-	if isBannedLocked then return end
-	isLoggedIn = true
-	banFrame.Visible, gateFrame.Visible, mainFrame.Visible, confirmFrame.Visible = false, false, true, false
-	refreshTabs(); positionMainNearIcon()
-end
-
-bindClick(banCloseBtn, function() banFrame.Visible = false end)
-
-local function attemptLogin()
-	if not isAdmin then
-		local banned, reason = apiCheckBanned(player.UserId)
-		if banned then lockAsBanned(reason); passBox.Text = ""; return end
-	end
-	local enteredPass = string.lower(string.gsub(passBox.Text or "", "%s+", ""))
-	if enteredPass ~= currentPasswordLower then
-		gateStatus.Text = "Wrong password! Access denied."; passBox.Text = ""; return
-	end
-	task.spawn(function() apiRecordUser(player.UserId, player.Name) end)
-	writeJsonFile(SESSION_FILE, { userId = player.UserId, name = player.Name, password = currentPasswordLower })
-	unlockAfterLogin()
-end
-
-task.spawn(function()
-	if isAdmin then apiRecordUser(player.UserId, player.Name); unlockAfterLogin(); return end
-	local banned, reason = apiCheckBanned(player.UserId)
-	if banned then lockAsBanned(reason); return end
-	if hasBypass or hasValidSavedSession then apiRecordUser(player.UserId, player.Name); unlockAfterLogin() end
-end)
-
-bindClick(gateBtn, attemptLogin)
-passBox.FocusLost:Connect(function(enterPressed) if enterPressed and not scriptUnloaded then attemptLogin() end end)
-
-local dragging, moved, dragStart, startPos, lastToggle = false, false, Vector2.zero, zezButton.Position, 0
-zezButton.InputBegan:Connect(function(i)
-	if not scriptUnloaded and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
-		dragging, moved, dragStart, startPos = true, false, Vector2.new(i.Position.X, i.Position.Y), zezButton.Position
-	end
-end)
-trackConn(UserInputService.InputChanged:Connect(function(i)
-	if scriptUnloaded or not dragging then return end
-	if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-		local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
-		if d.Magnitude > 10 then moved = true end
-		local vp = (camera and camera.ViewportSize) or Vector2.new(1280, 720)
-		zezButton.Position = UDim2.fromOffset(math.clamp(startPos.X.Offset + d.X, 8, math.max(8, vp.X - ICON_SIZE - 8)), math.clamp(startPos.Y.Offset + d.Y, 8, math.max(8, vp.Y - ICON_SIZE - 8)))
-		positionMainNearIcon()
-	end
-end))
-trackConn(UserInputService.InputEnded:Connect(function(i)
-	if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
-		local wasTap = not moved; dragging = false
-		if wasTap and os.clock() - lastToggle > 0.18 then
-			lastToggle = os.clock()
-			if isBannedLocked then banFrame.Visible = not banFrame.Visible; mainFrame.Visible = false; gateFrame.Visible = false; return end
-			if not isLoggedIn then gateFrame.Visible = true; mainFrame.Visible = false; return end
-			mainFrame.Visible = not mainFrame.Visible
-			if mainFrame.Visible then confirmFrame.Visible = false; refreshTabs(); positionMainNearIcon() end
-		end
-	end
-end))
-
-local waterPlatform = Instance.new("Part")
-waterPlatform.Name, waterPlatform.Size, waterPlatform.Anchored, waterPlatform.CanCollide, waterPlatform.Transparency = "KingWaterPlatform", Vector3.new(28, 1, 28), true, false, 1
-waterPlatform.Parent = Workspace
-
-local function getClosestPvpTarget(myRoot)
-	local best, bestDist = nil, state.pvpMaxDist
-	for _, plr in ipairs(Players:GetPlayers()) do
-		local char = plr ~= player and plr.Character
-		if char and (not state.pvpTeamCheck or plr.Team ~= player.Team) then
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local part = char:FindFirstChild(state.pvpTargetPart) or char:FindFirstChild("HumanoidRootPart")
-			if hum and hum.Health > 0 and part then
-				local d = (myRoot.Position - part.Position).Magnitude
-				if d < bestDist then bestDist, best = d, part end
+local function collectEventTargets(maxRange)
+	local sea = detectSea()
+	if sea == "Sea1" then return {} end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local folder = Workspace:FindFirstChild("Enemies")
+	if not folder then return {} end
+	local list = {}
+	for _, m in ipairs(folder:GetChildren()) do
+		local hum = m:FindFirstChildOfClass("Humanoid")
+		local hrp = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+		if hum and hum.Health > 0 and hrp then
+			local match = (sea == "Sea2" and isFactoryCore(m, hrp)) or (sea == "Sea3" and isCastlePirate(hrp))
+			if match then
+				local d = root and (hrp.Position - root.Position).Magnitude or 0
+				if d <= (maxRange or math.huge) then
+					list[#list + 1] = { model = m, hrp = hrp, dist = d, isBoss = isBossModel(m, hum) }
+				end
 			end
 		end
+	end
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
+end
+
+local function collectBossTargets(selectedName, maxRange, allowReplicated)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local list, seen = {}, {}
+	local targetLower = selectedName and string.lower(selectedName) or "auto"
+	local function scan(container)
+		if not container then return end
+		for _, m in ipairs(container:GetChildren()) do
+			if not seen[m] and m:IsA("Model") then
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 and isBossModel(m, hum) then
+					local mn = string.lower(m.Name)
+					local match = (targetLower == "auto") or (mn == targetLower) or (string.find(mn, targetLower, 1, true) ~= nil)
+					if match then
+						local pos, hrp = getModelPosSafe(m)
+						if pos then
+							local d = root and (pos - root.Position).Magnitude or 0
+							if d <= (maxRange or math.huge) then
+								seen[m] = true
+								list[#list + 1] = { model = m, hrp = hrp, pos = pos, dist = d, isBoss = true }
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	scan(Workspace:FindFirstChild("Enemies"))
+	if allowReplicated then scan(ReplicatedStorage) end
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
+end
+
+local function collectHunterTargets(maxRange, allowReplicated)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local list, seen = {}, {}
+	local function scan(container)
+		if not container then return end
+		for _, m in ipairs(container:GetChildren()) do
+			if not seen[m] and isHunterModel(m) then
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					local pos, hrp = getModelPosSafe(m)
+					if pos then
+						local d = root and (pos - root.Position).Magnitude or 0
+						if d <= (maxRange or math.huge) then
+							seen[m] = true
+							list[#list + 1] = { model = m, hrp = hrp, pos = pos, dist = d, isBoss = true }
+						end
+					end
+				end
+			end
+		end
+	end
+	scan(Workspace:FindFirstChild("Enemies"))
+	if allowReplicated then scan(ReplicatedStorage) end
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
+end
+
+local function collectRaidTargets(maxRange)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return {} end
+	local list, seen = {}, {}
+	local folder = Workspace:FindFirstChild("Enemies")
+	if folder then
+		for _, m in ipairs(folder:GetChildren()) do
+			local hum = m:FindFirstChildOfClass("Humanoid")
+			local hrp = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+			if hum and hum.Health > 0 and hrp then
+				local d = (hrp.Position - root.Position).Magnitude
+				if d <= (maxRange or math.huge) then
+					seen[m] = true
+					list[#list + 1] = { model = m, hrp = hrp, dist = d, isBoss = isBossModel(m, hum) }
+				end
+			end
+		end
+	end
+	for _, dObj in ipairs(Workspace:GetDescendants()) do
+		if dObj:IsA("Humanoid") and dObj.Health > 0 then
+			local model = dObj.Parent
+			if model and not seen[model] and model ~= player.Character and not Players:GetPlayerFromCharacter(model) then
+				local hrp = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+				if hrp then
+					local dist = (hrp.Position - root.Position).Magnitude
+					if dist <= (maxRange or math.huge) then
+						seen[model] = true
+						list[#list + 1] = { model = model, hrp = hrp, dist = dist, isBoss = isBossModel(model, dObj) }
+					end
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.isBoss ~= b.isBoss then return a.isBoss end
+		return a.dist < b.dist
+	end)
+	return list
+end
+
+local function refreshBossList()
+	detectSea()
+	local seen, list = { ["auto"] = true }, { "Auto" }
+	local function scanAlive(container)
+		if not container then return end
+		for _, m in ipairs(container:GetChildren()) do
+			if m:IsA("Model") then
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 and isBossModel(m, hum) then
+					local k = string.lower(m.Name)
+					if not seen[k] then seen[k] = true; list[#list + 1] = m.Name end
+				end
+			end
+		end
+	end
+	scanAlive(Workspace:FindFirstChild("Enemies"))
+	scanAlive(ReplicatedStorage)
+	bossList = list
+	local found = false
+	for _, name in ipairs(bossList) do
+		if string.lower(name) == string.lower(farmState.selectedBoss) then
+			farmState.selectedBoss = name; found = true; break
+		end
+	end
+	if not found then farmState.selectedBoss = "Auto" end
+end
+
+local function isFarmActive()
+	if scriptUnloaded or not isLoggedIn or isBannedLocked then return false end
+	if farmState.autoFarmLevel or farmState.autoFarmBoss or farmState.autoFarmHunter or farmState.autoFarmEvent then return true end
+	if farmState.autoFarmRaid and isInsideRaid() then return true end
+	return false
+end
+
+local function clearFlightRig()
+	if flightBV then pcall(function() flightBV:Destroy() end); flightBV = nil end
+	if flightBG then pcall(function() flightBG:Destroy() end); flightBG = nil end
+end
+
+local function applyNoClip(char, enabled)
+	if not char then return end
+	if enabled then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				if savedCollision[part] == nil then savedCollision[part] = part.CanCollide end
+				part.CanCollide = false
+			end
+		end
+	else
+		for part, prev in pairs(savedCollision) do
+			if part and part.Parent then pcall(function() part.CanCollide = prev end) end
+		end
+		table.clear(savedCollision)
+	end
+end
+
+local function ensureFlightRig(root)
+	if not root then return end
+	if not flightBV or flightBV.Parent ~= root then
+		if flightBV then pcall(function() flightBV:Destroy() end) end
+		flightBV = Instance.new("BodyVelocity")
+		flightBV.Name, flightBV.MaxForce, flightBV.Velocity, flightBV.Parent = "ZezFlightVelocity", Vector3.new(1e6, 1e6, 1e6), Vector3.zero, root
+	end
+	if not flightBG or flightBG.Parent ~= root then
+		if flightBG then pcall(function() flightBG:Destroy() end) end
+		flightBG = Instance.new("BodyGyro")
+		flightBG.Name, flightBG.MaxTorque, flightBG.P, flightBG.D, flightBG.CFrame, flightBG.Parent =
+			"ZezFlightGyro", Vector3.new(1e5, 1e5, 1e5), 8000, 400, root.CFrame, root
+	end
+end
+
+local function stopAllFarmMotion()
+	flightGoal, lockedRaidGoal, lockedRaidKey = nil, nil, nil
+	noEnemyTicks = 0
+	bossEngaged, hunterEngaged, eventEngaged = false, false, false
+	clearFlightRig()
+	activeQuestMob = nil
+	table.clear(clearedIslandCenters)
+	table.clear(visitedRaidIslands)
+	applyNoClip(player.Character, false)
+end
+
+local function sanitizePos(pos, currentY)
+	local y = pos.Y
+	if y >= -50 and y < 40 then y = 40 end
+	if currentY and currentY > 70 and y >= -50 and y < currentY - 85 then y = math.max(y, currentY - 45) end
+	return Vector3.new(pos.X, y, pos.Z)
+end
+
+local function getBotOffsetPos(hrp)
+	local look = hrp.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	flatLook = (flatLook.Magnitude < 0.01) and Vector3.new(0, 0, -1) or flatLook.Unit
+	return hrp.Position - (flatLook * math.max(farmState.botDistance, 0)) + Vector3.new(0, farmState.farmHeight, 0)
+end
+
+local function flyTo(pos)
+	if not isFarmActive() or not pos then return end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	flightGoal = sanitizePos(pos, root.Position.Y)
+end
+
+local function getPlayerLevel()
+	local ok, lv = pcall(function() return player.Data.Level.Value end)
+	return (ok and tonumber(lv)) or 1
+end
+
+local function getBestQuest()
+	local sea = detectSea()
+	local list = (sea == "Sea3" and QUEST_SEA3) or (sea == "Sea2" and QUEST_SEA2) or QUEST_SEA1
+	local lv = getPlayerLevel()
+	local best = list[1]
+	for _, q in ipairs(list) do
+		if q.level <= lv then best = q else break end
 	end
 	return best
 end
 
-task.defer(function()
-	if scriptUnloaded then return end
-
-	trackConn(RunService.RenderStepped:Connect(function(dt)
-		if scriptUnloaded or isBannedLocked or not isLoggedIn then return end
-		camera = Workspace.CurrentCamera
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		local now = os.clock()
-		if root and now - lastPvpScan >= 0.25 then lastPvpScan = now; currentPvpTarget = getClosestPvpTarget(root) end
-		if state.espPlayers and now - lastEspScan >= 0.45 then lastEspScan = now; pcall(updateEsp, root) end
-		if state.camAimbot and camera and currentPvpTarget and currentPvpTarget.Parent then
-			camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, currentPvpTarget.Position), math.clamp(state.pvpSmoothness * dt * 60, 0, 1))
-		end
-	end))
-
-	if hookmetamethod and getnamecallmethod then
-		local oldNamecall
-		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			local method = getnamecallmethod()
-			if not scriptUnloaded and (not isBannedLocked) and isLoggedIn and state.silentAim and currentPvpTarget and currentPvpTarget.Parent and (method == "FireServer" or method == "InvokeServer") then
-				local n = self.Name
-				if not (string.find(n, "Analytics", 1, true) or string.find(n, "Ping", 1, true) or string.find(n, "Telemetry", 1, true) or n == "Location") then
-					local args, cam, mod, tPos = { ... }, Workspace.CurrentCamera, false, currentPvpTarget.Position
-					for i = 1, #args do
-						local v, t = args[i], typeof(args[i])
-						if t == "CFrame" then args[i], mod = CFrame.new(v.Position, tPos), true
-						elseif t == "Vector3" then
-							if cam and v.Magnitude > 0.5 and v.Magnitude < 1.5 then args[i], mod = (tPos - cam.CFrame.Position).Unit, true
-							elseif v.Magnitude > 5 then args[i], mod = tPos, true end
-						end
-					end
-					if mod then return oldNamecall(self, table.unpack(args)) end
-				end
-			end
-			return oldNamecall(self, ...)
-		end)
-	end
-
-	local attackPartsCache = {}
-	trackConn(RunService.Heartbeat:Connect(function()
-		if scriptUnloaded then return end
-		local now = os.clock()
-
-		if (not isAdmin) and (not isBannedLocked) and isLoggedIn and (now - lastBanCheck >= 15.0) then
-			lastBanCheck = now
-			task.spawn(function()
-				local banned, reason = apiCheckBanned(player.UserId)
-				if banned and not scriptUnloaded then lockAsBanned(reason) end
-			end)
-		end
-
-		if isBannedLocked or not isLoggedIn then return end
-		local char = player.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not char or not root or not hum or hum.Health <= 0 then return end
-
-		if state.walkOnWater then
-			local waterPart = Workspace:FindFirstChild("Map") and Workspace.Map:FindFirstChild("Water")
-			local waterY = (waterPart and waterPart:IsA("BasePart")) and (waterPart.Position.Y + waterPart.Size.Y * 0.5) or 0
-			waterPlatform.CanCollide = root.Position.Y <= waterY + 6
-			if waterPlatform.CanCollide then waterPlatform.Position = Vector3.new(root.Position.X, waterY - 0.5, root.Position.Z) end
-		else
-			waterPlatform.CanCollide = false
-		end
-
-		if state.boatSpeedEnabled then
-			local seat = hum.SeatPart
-			if not seat or not seat.Parent then
-				if now - lastBoatScan >= 1.0 then
-					lastBoatScan, cachedBoatSeat = now, nil
-					local boats = Workspace:FindFirstChild("Boats")
-					if boats then
-						for _, m in ipairs(boats:GetChildren()) do
-							local s = m:FindFirstChildWhichIsA("VehicleSeat", true) or m:FindFirstChildWhichIsA("Seat", true)
-							local p = m.PrimaryPart or s
-							if s and p and (p.Position - root.Position).Magnitude <= 30 then cachedBoatSeat = s; break end
-						end
-					end
-				end
-				seat = cachedBoatSeat
-			end
-			if seat and seat:IsA("VehicleSeat") then
-				local cap = math.clamp(state.boatSpeed, 0, MAX_BOAT_SPEED)
-				seat.MaxSpeed = cap
-				local thr = (seat.ThrottleFloat ~= 0 and seat.ThrottleFloat) or seat.Throttle
-				if math.abs(thr) > 0.05 then
-					local look = seat.CFrame.LookVector
-					local dir = Vector3.new(look.X, 0, look.Z)
-					if dir.Magnitude > 0.001 then
-						dir = dir.Unit * thr
-						seat.AssemblyLinearVelocity = Vector3.new(dir.X * cap, seat.AssemblyLinearVelocity.Y, dir.Z * cap)
-					end
-				end
-			end
-		end
-
-		local tool = char:FindFirstChildOfClass("Tool")
-		if not tool or isFruitTool(tool) or not (state.fastAttack or state.autoProximity) then return end
-		if now - lastAttack < state.attackDelay then return end
-
-		local enemies = Workspace:FindFirstChild("Enemies")
-		if not enemies then return end
-		local targets = {}
-		for _, m in ipairs(enemies:GetChildren()) do
-			local eHum, hrp = m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("HumanoidRootPart")
-			if eHum and hrp and eHum.Health > 0 then
-				local d = (hrp.Position - root.Position).Magnitude
-				if d <= state.attackRange then targets[#targets + 1] = { m, hrp, d } end
-			end
-		end
-		if #targets == 0 then return end
-		lastAttack = now
-		table.sort(targets, function(a, b) return a[3] < b[3] end)
-		targetIndex = (targetIndex % math.min(#targets, state.maxTargets)) + 1
-		local focus = state.multiTarget and targets[targetIndex] or targets[1]
-		if state.autoFace and focus then root.CFrame = CFrame.lookAt(root.Position, Vector3.new(focus[2].Position.X, root.Position.Y, focus[2].Position.Z)) end
-
-		local net = ReplicatedStorage:FindFirstChild("Modules"); net = net and net:FindFirstChild("Net")
-		if net then
-			local regAtk, regHit = net:FindFirstChild("RE/RegisterAttack"), net:FindFirstChild("RE/RegisterHit")
-			if regAtk then pcall(function() regAtk:FireServer(0) end) end
-			if regHit then
-				table.clear(attackPartsCache)
-				local limit = math.min(#targets, state.maxTargets)
-				for i = 1, limit do attackPartsCache[i] = { targets[i][1], targets[i][2] } end
-				if state.multiTarget then
-					for i = 1, limit do pcall(function() regHit:FireServer(targets[i][2], attackPartsCache) end) end
-				else
-					pcall(function() regHit:FireServer(focus[2], { { focus[1], focus[2] } }) end)
-				end
-			end
-		end
-
-		if not UserInputService.TouchEnabled then
-			if type(mouse1click) == "function" then pcall(mouse1click) end
-			if vim then
-				pcall(function()
-					local vp = (camera and camera.ViewportSize) or Vector2.new(800, 600)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, true, game, 1)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, false, game, 1)
-				end)
-			end
-		end
-		pcall(function() tool:Activate() end)
-	end))
-end)
-
-local function unloadScript()
-	if scriptUnloaded then return end
-	scriptUnloaded = true
-	disableActiveFeatures()
-	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-	table.clear(connections)
-	pcall(function() waterPlatform:Destroy() end)
-	pcall(function() screenGui:Destroy() end)
+local function isBlockedForSubmerged()
+	local q = getBestQuest()
+	if q.id ~= "SubmergedQuest1" then return false end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	return (not root) or (root.Position.Y > -500)
 end
 
-makeConfirmBtn("YAS", 0.06, Color3.fromRGB(155, 24, 38), Color3.new(1, 1, 1), unloadScript)
-makeConfirmBtn("NO", 0.52, Color3.fromRGB(36, 36, 36), Color3.fromRGB(225, 225, 225), function() confirmFrame.Visible = false; refreshTabs() end)
-bindClick(unloadBtn, function() confirmFrame.Visible = true; refreshTabs() end)
+local function requestHunterQuest()
+	local remote = commF()
+	if not remote then return end
+	pcall(function() remote:InvokeServer("EliteHunter") end)
+	pcall(function() remote:InvokeServer("HunterQuest", "StartQuest") end)
+	pcall(function() remote:InvokeServer("HunterQuest") end)
+	hunterQuestTaken = true
+end
+
+local function getFarmToolSafe()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not (char and hum) then return nil end
+	local equipped = char:FindFirstChildOfClass("Tool")
+	if equipped then return equipped end
+	if farmState.respectManualTool and os.clock() < manualEquipUntil then return nil end
+	local bp = player:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			if t:IsA("Tool") and not string.find(t.Name, "Microchip", 1, true) then
+				pcall(function() hum:EquipTool(t) end)
+				return t
+			end
+		end
+	end
+	return nil
+end
+
+local function filterClusterTargets(targets)
+	if #targets <= 1 then return targets end
+	local anchor = targets[1].hrp.Position
+	local clustered = { targets[1] }
+	for i = 2, #targets do
+		if (targets[i].hrp.Position - anchor).Magnitude <= farmState.sameSpotRadius then
+			clustered[#clustered + 1] = targets[i]
+			if #clustered >= farmState.maxTargets then break end
+		end
+	end
+	return clustered
+end
+
+local function attackFarmTargets(targets, tool)
+	if not isFarmActive() or #targets == 0 or not tool then return end
+	local valid = {}
+	for i = 1, #targets do
+		if targets[i].hrp then valid[#valid + 1] = targets[i] end
+	end
+	if #valid == 0 then return end
+	local cluster = farmState.multiTarget and filterClusterTargets(valid) or { valid[1] }
+	local net = ReplicatedStorage:FindFirstChild("Modules"); net = net and net:FindFirstChild("Net")
+	if net then
+		local regAtk, regHit = net:FindFirstChild("RE/RegisterAttack"), net:FindFirstChild("RE/RegisterHit")
+		if regAtk then pcall(function() regAtk:FireServer(0.4) end) end
+		if regHit then
+			local payload = {}
+			for i = 1, #cluster do payload[#payload + 1] = { cluster[i].model, cluster[i].hrp } end
+			pcall(function() regHit:FireServer(cluster[1].hrp, payload) end)
+			for i = 2, #cluster do
+				pcall(function() regHit:FireServer(cluster[i].hrp, { { cluster[i].model, cluster[i].hrp } }) end)
+			end
+		end
+	end
+	pcall(function() tool:Activate() end)
+end
+
+-- واجهة AUTO FARM
+detectSea()
+refreshBossList()
+
+local farmStatusLbl = Instance.new("TextLabel")
+farmStatusLbl.Size, farmStatusLbl.Position = UDim2.new(1, 0, 0, 26), UDim2.fromOffset(0, 0)
+fa
